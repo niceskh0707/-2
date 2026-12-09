@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>기후위기 탐험대</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+        
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Jua', sans-serif; /* 초등학생에게 친근한 폰트 */
+            background-color: #87CEEB;
+            touch-action: none; /* 모바일에서 스와이프 방지 */
+        }
+        
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 픽셀아트 느낌이나 선명도를 위해 */
+        canvas {
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: crisp-edges;
+            image-rendering: pixelated;
+        }
+
+        .modal-bg {
+            background-color: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(4px);
+        }
+
+        .d-pad-btn {
+            background-color: rgba(255, 255, 255, 0.7);
+            border: 2px solid #333;
+            border-radius: 12px;
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        .d-pad-btn:active {
+            background-color: rgba(200, 200, 200, 0.9);
+            transform: translateY(2px);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen">
+
+    <!-- 게임 캔버스 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI 레이어 -->
+    <div id="ui-layer" class="absolute inset-0 pointer-events-none flex flex-col justify-between p-4">
+        <!-- 상단 상태바 -->
+        <div class="flex justify-between items-start pointer-events-auto">
+            <div class="bg-white px-4 py-2 rounded-xl shadow-lg border-2 border-gray-700 flex flex-col">
+                <span class="text-xl font-bold text-gray-800">지구 온도 🌡️</span>
+                <span id="temp-display" class="text-3xl font-black text-blue-600">15.0°C</span>
+                <div class="w-full bg-gray-200 rounded-full h-4 mt-2 border border-gray-400">
+                    <div id="temp-bar" class="bg-blue-500 h-4 rounded-full transition-all duration-1000" style="width: 0%"></div>
+                </div>
+            </div>
+            
+            <div class="bg-white px-4 py-2 rounded-xl shadow-lg border-2 border-gray-700">
+                <span class="text-lg font-bold">발견한 원인: <span id="score-display" class="text-red-500">0</span> / 5</span>
+            </div>
+        </div>
+
+        <!-- 모바일 조작 키 (화면이 작을 때만 표시됨) -->
+        <div id="d-pad" class="pointer-events-auto md:hidden absolute bottom-8 left-8 w-40 h-40 relative">
+            <div class="absolute top-0 left-1/2 transform -translate-x-1/2 w-12 h-12 d-pad-btn" id="btn-up">⬆️</div>
+            <div class="absolute bottom-0 left-1/2 transform -translate-x-1/2 w-12 h-12 d-pad-btn" id="btn-down">⬇️</div>
+            <div class="absolute top-1/2 left-0 transform -translate-y-1/2 w-12 h-12 d-pad-btn" id="btn-left">⬅️</div>
+            <div class="absolute top-1/2 right-0 transform -translate-y-1/2 w-12 h-12 d-pad-btn" id="btn-right">➡️</div>
+        </div>
+        
+        <div id="pc-guide" class="absolute bottom-8 right-8 pointer-events-none hidden md:block bg-white/80 p-3 rounded-lg border border-gray-400">
+            <p class="text-lg">⌨️ 방향키(←↑↓→)로 이동하세요</p>
+        </div>
+    </div>
+
+    <!-- 시작 모달 -->
+    <div id="start-modal" class="absolute inset-0 modal-bg flex items-center justify-center pointer-events-auto z-50">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl max-w-lg w-11/12 text-center border-4 border-green-500">
+            <h1 class="text-4xl font-black text-green-700 mb-4">🌍 기후위기 탐험대</h1>
+            <p class="text-xl mb-4 leading-relaxed text-gray-700">
+                안녕! 나는 지구 환경 지킴이야.<br>
+                지금 지구가 점점 뜨거워져서 아파하고 있어.<br>
+                <br>
+                맵을 돌아다니며 <b>기후위기를 일으키는 원인 5가지</b>를 찾아봐!<br>
+                원인을 찾을 때마다 지구가 어떻게 변하는지 볼 수 있을 거야.
+            </p>
+            <button id="start-btn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-8 rounded-full text-2xl shadow-lg transition-transform transform hover:scale-105">
+                탐험 시작하기!
+            </button>
+        </div>
+    </div>
+
+    <!-- 이벤트 대화창 모달 -->
+    <div id="dialog-modal" class="absolute inset-0 modal-bg flex items-center justify-center pointer-events-auto z-40 hidden">
+        <div class="bg-white p-6 rounded-3xl shadow-2xl max-w-md w-11/12 text-center border-4 border-red-500 transform transition-all">
+            <div id="dialog-emoji" class="text-6xl mb-4">🏭</div>
+            <h2 id="dialog-title" class="text-3xl font-bold text-red-600 mb-2">공장 매연</h2>
+            <div class="bg-gray-100 p-4 rounded-xl mb-4">
+                <p class="text-sm font-bold text-gray-500 mb-1">원인</p>
+                <p id="dialog-cause" class="text-lg text-gray-800">공장에서 물건을 만들 때 나오는 매연이 공기를 뜨겁게 만들어요!</p>
+            </div>
+            <div class="bg-red-50 p-4 rounded-xl mb-6">
+                <p class="text-sm font-bold text-red-500 mb-1">피해 (온도 +1°C 🔺)</p>
+                <p id="dialog-effect" class="text-lg text-red-800 font-bold">북극의 빙하가 녹아서 북극곰이 살 곳을 잃어가요!</p>
+            </div>
+            <button id="dialog-close-btn" class="bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-8 rounded-full text-xl shadow-lg w-full">
+                확인
+            </button>
+        </div>
+    </div>
+
+    <!-- 게임 오버(결과) 모달 -->
+    <div id="end-modal" class="absolute inset-0 modal-bg flex items-center justify-center pointer-events-auto z-50 hidden">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl max-w-lg w-11/12 text-center border-4 border-blue-500">
+            <h1 class="text-4xl font-black text-red-600 mb-4">🔥 지구가 너무 뜨거워요!</h1>
+            <p class="text-xl mb-4 leading-relaxed text-gray-700">
+                기후위기의 원인 5가지를 모두 찾았어요.<br>
+                지구의 온도가 <strong>20.0°C</strong>까지 올라갔습니다.<br>
+                <br>
+                우리의 작은 행동들이 모여 지구를 아프게 하고 있어요.<br>
+                우리가 지구를 지키기 위해 할 수 있는 일은 무엇일까요?<br>
+                <span class="text-blue-600 font-bold">(가까운 거리는 걷기, 쓰레기 분리수거, 불 끄기 등)</span>
+            </p>
+            <button id="restart-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full text-2xl shadow-lg mt-4">
+                다시 탐험하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- 게임 설정 및 상태 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 맵 크기 (가상 공간)
+        const mapWidth = 2000;
+        const mapHeight = 1500;
+        
+        let gameState = 'start'; // start, playing, dialog, end
+        let camera = { x: 0, y: 0, width: 0, height: 0 };
+        
+        let tempBase = 15.0; // 시작 온도
+        let currentTemp = 15.0;
+        let causesFound = 0;
+        const maxCauses = 5;
+
+        // 플레이어 객체
+        const player = {
+            x: mapWidth / 2,
+            y: mapHeight / 2,
+            size: 60,
+            speed: 6,
+            emoji: '🧑‍🎓',
+            dx: 0,
+            dy: 0
+        };
+
+        // 입력 상태
+        const keys = {
+            ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false,
+            w: false, s: false, a: false, d: false
+        };
+
+        // 기후위기 원인 데이터 (오브젝트)
+        let causesData = [];
+
+        // 월드 상태 (피해 효과 시각화를 위한 변수들)
+        let worldState = {
+            iceMelted: false,
+            drought: false,
+            seaLevelRise: false,
+            wildfire: false,
+            storm: false
+        };
+
+        // --- 실감나는 효과(VFX)를 위한 변수들 ---
+        let particles = [];
+        let screenShake = 0;
+        let lightning = 0;
+        let iceScale = 1.0;
+        let waveOffset = 0;
+
+        class Particle {
+            constructor(x, y, type) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.life = 1.0;
+                
+                if (type === 'smoke') {
+                    this.vx = (Math.random() - 0.5) * 1.5;
+                    this.vy = -Math.random() * 2 - 1;
+                    this.size = Math.random() * 25 + 10;
+                    this.color = 'rgba(80, 80, 80, ';
+                    this.decay = 0.008 + Math.random() * 0.01;
+                } else if (type === 'fire') {
+                    this.vx = (Math.random() - 0.5) * 3;
+                    this.vy = -Math.random() * 4 - 1;
+                    this.size = Math.random() * 15 + 5;
+                    // 불꽃 색상 (주황/빨강/노랑 섞기)
+                    const colors = ['255, 69, 0', '255, 140, 0', '255, 215, 0'];
+                    this.color = `rgba(${colors[Math.floor(Math.random() * colors.length)]}, `;
+                    this.decay = 0.02 + Math.random() * 0.02;
+                } else if (type === 'rain') {
+                    // 비스듬하게 내리는 거센 비바람
+                    this.vx = -4 - Math.random() * 3;
+                    this.vy = 12 + Math.random() * 8;
+                    this.size = Math.random() * 2 + 1;
+                    this.color = 'rgba(180, 200, 255, ';
+                    this.decay = 0; 
+                }
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                if (this.type !== 'rain') {
+                    this.life -= this.decay;
+                    this.size += 0.2; // 퍼지는 효과
+                }
+            }
+            draw(ctx) {
+                ctx.fillStyle = this.color + (this.type === 'rain' ? (0.4 + Math.random()*0.3) : this.life) + ')';
+                if (this.type === 'rain') {
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y);
+                    ctx.lineTo(this.x - this.vx * 1.5, this.y - this.vy * 1.5);
+                    ctx.lineWidth = this.size;
+                    ctx.strokeStyle = ctx.fillStyle;
+                    ctx.stroke();
+                } else {
+                    ctx.beginPath(); 
+                    ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); 
+                    ctx.fill();
+                }
+            }
+        }
+
+        function initCauses() {
+            causesData = [
+                { 
+                    id: 1, x: 400, y: 300, emoji: '🏭', size: 80, found: false,
+                    title: '공장 매연', 
+                    causeMsg: '공장에서 석탄 등 화석연료를 태울 때 엄청난 양의 온실가스가 나와요!',
+                    effectMsg: '지구가 더워지면서 북극의 빙하가 녹기 시작했어요!',
+                    effectKey: 'iceMelted'
+                },
+                { 
+                    id: 2, x: 1500, y: 400, emoji: '🚗', size: 80, found: false,
+                    title: '많은 자동차', 
+                    causeMsg: '자동차가 내뿜는 배기가스(이산화탄소)가 지구를 비닐하우스처럼 덮어요!',
+                    effectMsg: '비가 오지 않고 땅이 메마르는 가뭄이 심해졌어요!',
+                    effectKey: 'drought'
+                },
+                { 
+                    id: 3, x: 1600, y: 1200, emoji: '🪓', size: 80, found: false,
+                    title: '무분별한 벌목', 
+                    causeMsg: '나쁜 공기를 마시고 좋은 공기를 주는 나무들을 너무 많이 베어버렸어요.',
+                    effectMsg: '숲이 파괴되어 산불이 쉽게 나고 동물들이 집을 잃었어요!',
+                    effectKey: 'wildfire'
+                },
+                { 
+                    id: 4, x: 500, y: 1100, emoji: '🗑️', size: 80, found: false,
+                    title: '쓰레기 산', 
+                    causeMsg: '일회용품을 많이 쓰고 버려진 쓰레기가 썩으면서 메탄가스가 발생해요!',
+                    effectMsg: '빙하가 녹아 바닷물이 높아져서 섬나라가 물에 잠기려고 해요!',
+                    effectKey: 'seaLevelRise'
+                },
+                { 
+                    id: 5, x: 1000, y: 800, emoji: '💡', size: 80, found: false,
+                    title: '에너지 낭비', 
+                    causeMsg: '아무도 없는 방에 불을 켜두거나 에어컨을 너무 세게 틀면 전기가 낭비돼요!',
+                    effectMsg: '기후가 미쳐서 엄청난 홍수와 강력한 태풍이 자주 찾아와요!',
+                    effectKey: 'storm'
+                }
+            ];
+        }
+
+        // --- 창 크기 조절 ---
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            camera.width = canvas.width;
+            camera.height = canvas.height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- 입력 처리 ---
+        window.addEventListener('keydown', (e) => {
+            if (keys.hasOwnProperty(e.key)) keys[e.key] = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (keys.hasOwnProperty(e.key)) keys[e.key] = false;
+        });
+
+        // 터치 D-패드 처리
+        const setupDpad = (btnId, keyName) => {
+            const btn = document.getElementById(btnId);
+            const press = (e) => { e.preventDefault(); keys[keyName] = true; };
+            const release = (e) => { e.preventDefault(); keys[keyName] = false; };
+            
+            btn.addEventListener('touchstart', press);
+            btn.addEventListener('touchend', release);
+            btn.addEventListener('mousedown', press);
+            btn.addEventListener('mouseup', release);
+            btn.addEventListener('mouseleave', release);
+        };
+        setupDpad('btn-up', 'ArrowUp');
+        setupDpad('btn-down', 'ArrowDown');
+        setupDpad('btn-left', 'ArrowLeft');
+        setupDpad('btn-right', 'ArrowRight');
+
+        // --- UI 업데이트 ---
+        function updateUI() {
+            const tempDisplay = document.getElementById('temp-display');
+            const tempBar = document.getElementById('temp-bar');
+            const scoreDisplay = document.getElementById('score-display');
+            
+            tempDisplay.innerText = currentTemp.toFixed(1) + '°C';
+            
+            // 15도 -> 0%, 20도 -> 100%
+            let percent = ((currentTemp - 15.0) / 5.0) * 100;
+            tempBar.style.width = percent + '%';
+            
+            // 온도에 따라 바 색상 변경 (파랑 -> 노랑 -> 빨강)
+            if(percent < 30) tempBar.className = 'h-4 rounded-full transition-all duration-1000 bg-blue-500';
+            else if(percent < 70) tempBar.className = 'h-4 rounded-full transition-all duration-1000 bg-yellow-500';
+            else tempBar.className = 'h-4 rounded-full transition-all duration-1000 bg-red-600';
+
+            scoreDisplay.innerText = causesFound;
+        }
+
+        // --- 충돌 검사 (원/사각형 기반) ---
+        function checkCollisions() {
+            if (gameState !== 'playing') return;
+
+            for (let i = 0; i < causesData.length; i++) {
+                let cause = causesData[i];
+                if (!cause.found) {
+                    // 거리 계산
+                    let dx = player.x - cause.x;
+                    let dy = player.y - cause.y;
+                    let distance = Math.sqrt(dx * dx + dy * dy);
+
+                    // 부딪히면
+                    if (distance < (player.size/2 + cause.size/2)) {
+                        triggerCause(cause);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 원인 발견 시 처리
+        function triggerCause(cause) {
+            cause.found = true;
+            causesFound++;
+            currentTemp += 1.0;
+            worldState[cause.effectKey] = true; // 맵 변화 트리거
+            
+            // 재난 발생 시 화면 강하게 흔들기
+            screenShake = 25;
+            
+            gameState = 'dialog';
+            updateUI();
+            
+            // 이동 멈춤
+            keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false;
+            
+            // 대화창 띄우기
+            document.getElementById('dialog-emoji').innerText = cause.emoji;
+            document.getElementById('dialog-title').innerText = cause.title;
+            document.getElementById('dialog-cause').innerText = cause.causeMsg;
+            document.getElementById('dialog-effect').innerText = cause.effectMsg;
+            
+            document.getElementById('dialog-modal').classList.remove('hidden');
+        }
+
+        // 대화창 닫기 버튼
+        document.getElementById('dialog-close-btn').addEventListener('click', () => {
+            document.getElementById('dialog-modal').classList.add('hidden');
+            
+            if (causesFound >= maxCauses) {
+                gameState = 'end';
+                setTimeout(() => {
+                    document.getElementById('end-modal').classList.remove('hidden');
+                }, 500);
+            } else {
+                // 플레이어가 계속 부딪히는 것을 방지하기 위해 위치 살짝 튕겨내기
+                player.y += 20; 
+                gameState = 'playing';
+            }
+        });
+
+        // 시작 / 재시작 버튼
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            document.getElementById('end-modal').classList.add('hidden');
+            startGame();
+        });
+
+        function startGame() {
+            document.getElementById('start-modal').classList.add('hidden');
+            initCauses();
+            currentTemp = tempBase;
+            causesFound = 0;
+            player.x = mapWidth / 2;
+            player.y = mapHeight / 2;
+            worldState = { iceMelted: false, drought: false, seaLevelRise: false, wildfire: false, storm: false };
+            particles = [];
+            iceScale = 1.0;
+            updateUI();
+            gameState = 'playing';
+        }
+
+        // --- 그리기 함수들 ---
+
+        function drawBackground() {
+            ctx.save();
+            ctx.translate(-camera.x, -camera.y);
+
+            // 1. 기본 땅 (그라데이션과 가뭄 효과)
+            let groundGrad = ctx.createLinearGradient(0, 0, mapWidth, mapHeight);
+            if (worldState.drought) {
+                groundGrad.addColorStop(0, '#d4c391');
+                groundGrad.addColorStop(1, '#b09f72');
+                // 갈라진 땅 효과 (간단한 선들)
+                ctx.fillStyle = groundGrad;
+                ctx.fillRect(0, 0, mapWidth, mapHeight);
+                ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+                ctx.lineWidth = 2;
+                for(let i=0; i<30; i++) {
+                    ctx.beginPath();
+                    let sx = (Math.random() * mapWidth);
+                    let sy = (Math.random() * mapHeight);
+                    ctx.moveTo(sx, sy);
+                    ctx.lineTo(sx + 50 - Math.random()*100, sy + 50 - Math.random()*100);
+                    ctx.stroke();
+                }
+            } else {
+                groundGrad.addColorStop(0, '#a8e6cf');
+                groundGrad.addColorStop(1, '#6eb897');
+                ctx.fillStyle = groundGrad;
+                ctx.fillRect(0, 0, mapWidth, mapHeight);
+            }
+
+            // 2. 북극 구역 (좌측 상단)
+            if (worldState.iceMelted) {
+                iceScale = Math.max(0.3, iceScale - 0.005); // 서서히 녹는 애니메이션
+            }
+            
+            // 북극 바다
+            ctx.fillStyle = '#6495ED'; 
+            ctx.fillRect(0, 0, 800, 600);
+            
+            // 얼음 덩어리
+            ctx.save();
+            ctx.translate(300, 300);
+            ctx.scale(iceScale, iceScale);
+            ctx.translate(-300, -300);
+            
+            let iceGrad = ctx.createRadialGradient(300, 300, 50, 300, 300, 400);
+            iceGrad.addColorStop(0, '#ffffff');
+            iceGrad.addColorStop(1, '#cce6ff');
+            ctx.fillStyle = iceGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, 0); ctx.lineTo(600, 0); ctx.lineTo(700, 400); ctx.lineTo(200, 550); ctx.lineTo(0, 400);
+            ctx.fill();
+            
+            // 동물들
+            ctx.font = '50px sans-serif';
+            ctx.fillText('🐻‍❄️', 200, 200);
+            ctx.fillText('🐧', 500, 400);
+            
+            if(worldState.iceMelted) {
+                // 살려달라는 이모지 추가
+                ctx.font = '30px sans-serif';
+                ctx.fillText('💦', 240, 180);
+                ctx.fillText('💦', 540, 380);
+            }
+            ctx.restore();
+
+            // 3. 해변/바다 구역 (우측 하단 - 넘실거리는 파도)
+            let waterGrad = ctx.createLinearGradient(mapWidth, mapHeight, mapWidth-600, mapHeight-600);
+            waterGrad.addColorStop(0, '#0277bd');
+            waterGrad.addColorStop(1, '#4facfe');
+            ctx.fillStyle = waterGrad;
+            
+            let waterBoundaryX = worldState.seaLevelRise ? 800 : 1200;
+            let waterBoundaryY = worldState.seaLevelRise ? 800 : 1000;
+            
+            ctx.beginPath();
+            ctx.moveTo(mapWidth, mapHeight);
+            ctx.lineTo(waterBoundaryX + Math.sin(waveOffset)*20, mapHeight);
+            ctx.quadraticCurveTo(waterBoundaryX+200 + Math.sin(waveOffset+1)*30, waterBoundaryY-200 + Math.cos(waveOffset)*30, mapWidth, waterBoundaryY + Math.cos(waveOffset)*20);
+            ctx.fill();
+
+            // 4. 숲 구역 장식 (우측 상단)
+            ctx.font = '60px sans-serif';
+            const trees = [
+                {x: 1400, y: 200}, {x: 1600, y: 150}, {x: 1800, y: 300}, {x: 1500, y: 500}, {x: 1700, y: 450}
+            ];
+            trees.forEach(t => {
+                if (worldState.wildfire) {
+                    // 나무가 까맣게 탄 모습
+                    ctx.filter = 'brightness(0.3) sepia(1) hue-rotate(-50deg) saturate(3)';
+                    ctx.fillText('🌲', t.x, t.y);
+                    ctx.filter = 'none';
+                    // 불 파티클 생성은 update()에서 처리
+                } else if (worldState.drought) {
+                    ctx.fillText('🍂', t.x, t.y); 
+                } else {
+                    ctx.fillText('🌳', t.x, t.y);
+                }
+            });
+
+            // 5. 도시 구역 장식 (좌측 하단)
+            ctx.fillStyle = '#888'; // 아스팔트
+            ctx.beginPath();
+            ctx.arc(300, 1100, 350, 0, Math.PI*2);
+            ctx.fill();
+            
+            ctx.font = '70px sans-serif';
+            // 그림자 추가로 입체감
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 15;
+            ctx.shadowOffsetY = 10;
+            ctx.fillText('🏢', 150, 1000);
+            ctx.fillText('🏥', 350, 1200);
+            ctx.fillText('🏪', 200, 1300);
+            ctx.fillText('🏫', 450, 950);
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+
+            // 파티클 그리기 (바닥, 배경에 속하는 파티클들)
+            particles.forEach(p => p.draw(ctx));
+
+            ctx.restore();
+        }
+
+        function drawCauses() {
+            ctx.save();
+            ctx.translate(-camera.x, -camera.y);
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            causesData.forEach(cause => {
+                if (!cause.found) {
+                    // 둥둥 뜨는 애니메이션 효과
+                    let hover = Math.sin(Date.now() / 200 + cause.id) * 10;
+                    
+                    // 그림자
+                    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+                    ctx.beginPath();
+                    ctx.ellipse(cause.x, cause.y + cause.size/2 + 10, cause.size/3, cause.size/8, 0, 0, Math.PI*2);
+                    ctx.fill();
+
+                    // 아이콘
+                    ctx.font = `${cause.size}px sans-serif`;
+                    ctx.fillText(cause.emoji, cause.x, cause.y + hover);
+                    
+                    // "!" 느낌표 (플레이어 유도)
+                    ctx.font = 'bold 30px Jua';
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fillText('!', cause.x, cause.y - cause.size/2 + hover - 10);
+                }
+            });
+
+            ctx.restore();
+        }
+
+        function drawPlayer() {
+            ctx.save();
+            ctx.translate(-camera.x, -camera.y);
+            
+            // 걷는 애니메이션 (좌우 흔들림 및 통통 튀기)
+            let wobble = 0;
+            let bounce = 0;
+            if (keys.ArrowUp || keys.ArrowDown || keys.ArrowLeft || keys.ArrowRight || keys.w || keys.s || keys.a || keys.d) {
+                wobble = Math.sin(Date.now() / 80) * 0.15;
+                bounce = Math.abs(Math.sin(Date.now() / 80)) * 10;
+            }
+
+            ctx.translate(player.x, player.y - bounce);
+            ctx.rotate(wobble);
+            
+            // 그림자
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.beginPath();
+            ctx.ellipse(0, player.size/2 + bounce + 5, player.size/3 + (bounce/5), player.size/8, 0, 0, Math.PI*2);
+            ctx.fill();
+
+            // 이모지 캐릭터
+            ctx.font = `${player.size}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(player.emoji, 0, 0);
+
+            ctx.restore();
+        }
+
+        // --- 메인 게임 루프 ---
+        function update() {
+            // 애니메이션 파라미터 업데이트
+            waveOffset += 0.05;
+            if(screenShake > 0) screenShake *= 0.9;
+            if(screenShake < 0.5) screenShake = 0;
+            if(lightning > 0) lightning -= 0.05;
+
+            // 환경 파티클 생성
+            // 1. 공장 매연 (항상 나옴)
+            if (Math.random() < 0.3) {
+                particles.push(new Particle(400 + Math.random()*20, 250, 'smoke'));
+            }
+            // 2. 숲 산불
+            if (worldState.wildfire) {
+                if (Math.random() < 0.6) {
+                    particles.push(new Particle(1400 + Math.random()*400, 150 + Math.random()*350, 'fire'));
+                    // 연기도 같이 생성
+                    if(Math.random() < 0.3) particles.push(new Particle(1400 + Math.random()*400, 150 + Math.random()*350, 'smoke'));
+                }
+            }
+            // 3. 태풍 비바람 (화면 전체)
+            if (worldState.storm && gameState === 'playing') {
+                for(let i=0; i<3; i++) {
+                    particles.push(new Particle(camera.x + Math.random() * (camera.width + 500), camera.y - 100, 'rain'));
+                }
+                // 번개
+                if (Math.random() < 0.005) {
+                    lightning = 1.0;
+                    screenShake = 10;
+                }
+            }
+
+            // 파티클 이동 및 생명력 처리
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                // 화면 밖으로 벗어난 비나 수명이 다한 파티클 제거
+                if (particles[i].life <= 0 || particles[i].y > camera.y + camera.height + 100) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            if (gameState === 'playing') {
+                // 플레이어 이동
+                let dx = 0;
+                let dy = 0;
+
+                if (keys.ArrowUp || keys.w) dy -= player.speed;
+                if (keys.ArrowDown || keys.s) dy += player.speed;
+                if (keys.ArrowLeft || keys.a) dx -= player.speed;
+                if (keys.ArrowRight || keys.d) dx += player.speed;
+
+                // 대각선 이동 속도 보정
+                if (dx !== 0 && dy !== 0) {
+                    let length = Math.sqrt(dx*dx + dy*dy);
+                    dx = (dx / length) * player.speed;
+                    dy = (dy / length) * player.speed;
+                }
+
+                player.x += dx;
+                player.y += dy;
+
+                // 맵 경계선 충돌
+                player.x = Math.max(player.size/2, Math.min(mapWidth - player.size/2, player.x));
+                player.y = Math.max(player.size/2, Math.min(mapHeight - player.size/2, player.y));
+
+                // 카메라 이동 (플레이어 중심, 맵 경계 제한)
+                camera.x = player.x - camera.width / 2;
+                camera.y = player.y - camera.height / 2;
+
+                camera.x = Math.max(0, Math.min(mapWidth - camera.width, camera.x));
+                camera.y = Math.max(0, Math.min(mapHeight - camera.height, camera.y));
+
+                checkCollisions();
+            }
+        }
+
+        function draw() {
+            // 화면 지우기
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 화면 흔들림(스크린 셰이크) 적용
+            ctx.save();
+            if (screenShake > 0) {
+                let dx = (Math.random() - 0.5) * screenShake;
+                let dy = (Math.random() - 0.5) * screenShake;
+                ctx.translate(dx, dy);
+            }
+
+            drawBackground();
+            drawCauses();
+            drawPlayer();
+
+            ctx.restore(); // 셰이크 복구
+
+            // --- 전역 오버레이 효과 (카메라 흔들림의 영향을 받지 않도록 분리) ---
+            
+            // 1. 온도 상승에 따른 열기(붉은 기운)
+            let tempPercent = ((currentTemp - 15.0) / 5.0);
+            if (tempPercent > 0) {
+                ctx.fillStyle = `rgba(255, 50, 0, ${tempPercent * 0.15})`;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            // 2. 태풍/홍수 분위기 (어두움 + 번개)
+            if (worldState.storm) {
+                // 먹구름
+                ctx.fillStyle = 'rgba(10, 20, 50, 0.4)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                // 번개 번쩍임
+                if (lightning > 0) {
+                    ctx.fillStyle = `rgba(255, 255, 255, ${lightning})`;
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                }
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 게임 초기화 및 시작
+        initCauses();
+        gameLoop();
+
+    </script>
+</body>
+</html>
